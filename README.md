@@ -79,7 +79,7 @@ Controller Manager › Add… › Traktor › Kontrol D2*. You do not need the h
 adding the device is what makes Traktor load the bridge. It does not interfere
 with your S2 MK3 or MIDI controllers.
 
-**3. Start the server:**
+**3. Start the server** (always before Traktor):
 
 ```sh
 python3 server/traktorpad.py
@@ -113,7 +113,7 @@ The status text at the top of the iPad tells you which half is alive:
 | Status | Meaning |
 | --- | --- |
 | No connection to the Mac | The iPad cannot reach the server: check the URL, the network and the macOS firewall prompt. |
-| Waiting for Traktor | Neither bridge is talking: check `python3 bridge/install.py status`, that the Kontrol D2 device is added, and restart Traktor. |
+| Waiting for Traktor | Neither bridge is talking. **Start the server before Traktor**: a bridge started while the server was down may never connect, so quit and restart Traktor with the server running. Also check `python3 bridge/install.py status` and that the Kontrol D2 device is added. |
 | Decks connected · browser not available | The deck bridge works but Traktor is not running the D2's screen QML. This is the one assumption that could not be verified without Traktor. |
 | Traktor connected | Both bridges are talking. |
 
@@ -139,10 +139,21 @@ tapped are the useful parts.
 ## LED panel (optional)
 
 A WS2812B 8×32 LED matrix can show the deck the audience is hearing: when a
-track loads, "Artist - Title" scrolls across once, then a scrolling waveform
-around the playhead (red bass, green mids, blue highs; bar lines, hotcues, a
-white playhead) with a progress bar on the bottom row that flashes red in the
-last 30 seconds.
+track loads, "Artist - Title" scrolls across once, then a stereo spectrum
+analyser in the style of an old hi-fi preamp. The left channel is above the
+middle line and the right channel below it. 32 bands run from bass (red) through
+the rainbow to treble (violet), with bars that jump up and fall back. The
+middle line flashes red in the last 30 seconds of the track. When nothing has played
+for 3 seconds, Traktor is not connected, the server is stopped or the USB cable
+is unplugged, the board itself fades into a slow rainbow plasma at about half
+the perceived brightness (`SAVER_LEVEL` in the sketch). To have it without USB,
+power the board from the panel's 5 V supply on its **5V** pin (not VIN, which
+needs 7–12 V).
+
+Traktor does not share its audio, so the spectrum is computed on the Mac from
+the track file at the playhead (decoded once when the track loads). A streaming
+track shows only the middle line. `--led-mode waveform` brings back the
+scrolling waveform with bar lines, hotcues and a progress bar.
 
 ![Wiring](led/wiring.svg)
 
@@ -158,6 +169,7 @@ python3 server/traktorpad.py --simulate --led-preview   # try it in the terminal
 | Option | Default | |
 | --- | --- | --- |
 | `--led PORT` | – | serial port of the board, or `auto` |
+| `--led-mode` | `spectrum` | `spectrum` or `waveform` |
 | `--led-preview` | off | draw the panel in the terminal |
 | `--led-brightness` | 0.15 | 0–1; the sketch also caps the current at 2.5 A |
 | `--led-deck N` | auto | always show deck N instead of the master / loudest deck |

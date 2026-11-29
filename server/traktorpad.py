@@ -626,7 +626,8 @@ def start_led_panel(args, server):
     panel = ledpanel.LedPanel(
         server.hub, ledpanel.MultiOut(outputs), server.cache_dir,
         analyzer=analyze.Analyzer(), deck=args.led_deck, retitle=args.led_retitle * 60,
-        width=args.led_width, resolve=resolve_track_path, cache_file_for=cache_file_for)
+        width=args.led_width, resolve=resolve_track_path, cache_file_for=cache_file_for,
+        mode=args.led_mode)
     print("\nLED panel: %s" % (args.led or "terminal preview"))
     return panel.start()
 
@@ -644,6 +645,8 @@ def main(argv=None):
     led = parser.add_argument_group("LED panel (WS2812B matrix on a USB serial board)")
     led.add_argument("--led", metavar="PORT",
                      help="serial port of the LED board, or 'auto' for the first USB one")
+    led.add_argument("--led-mode", choices=("spectrum", "waveform"), default="spectrum",
+                     help="spectrum analyser (default) or scrolling waveform")
     led.add_argument("--led-preview", action="store_true",
                      help="draw the LED panel in this terminal")
     led.add_argument("--led-brightness", type=float, default=0.15, metavar="0-1",

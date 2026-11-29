@@ -101,8 +101,12 @@ def analyze_samples(samples, rate):
     return pack(BINS_PER_SECOND, out)
 
 
-def decode(path):
-    """Decode any file Core Audio can read to 16-bit mono samples at SAMPLE_RATE."""
+def decode(path, rate=SAMPLE_RATE, channels=1):
+    """Decode any file Core Audio can read to signed 16-bit samples at `rate`.
+
+    channels=1 gives mono; channels=2 gives interleaved left/right (a mono file
+    is copied to both sides).
+    """
     tool = shutil.which("afconvert")
     if tool is None:
         raise RuntimeError("afconvert not found (it ships with macOS)")
@@ -110,20 +114,27 @@ def decode(path):
     os.close(handle)
     try:
         subprocess.run(
-            [tool, "-f", "WAVE", "-d", "LEI16@%d" % SAMPLE_RATE, "-c", "1",
+            [tool, "-f", "WAVE", "-d", "LEI16@%d" % rate, "-c", str(channels),
              str(path), target],
             check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
             timeout=DECODE_TIMEOUT)
         with wave.open(target, "rb") as source:
             rate = source.getframerate()
-            channels = source.getnchannels()
+            source_channels = source.getnchannels()
             if source.getsampwidth() != 2:
                 raise RuntimeError("unexpected sample width from afconvert")
             samples = array("h")
             samples.frombytes(source.readframes(source.getnframes()))
-        if channels > 1:
-            samples = array("h", samples[::channels])
-        return samples, rate
+        if source_channels == channels:
+            return samples, rate
+        if channels == 1:
+            return array("h", samples[::source_channels]), rate
+        # Stereo wanted: duplicate a mono file, keep the first two of a multichannel one.
+        frames = len(samples) // source_channels
+        out = array("h", bytes(frames * 4))
+        out[0::2] = array("h", samples[::source_channels])
+        out[1::2] = array("h", samples[min(1, source_channels - 1)::source_channels])
+        return out, rate
     except subprocess.CalledProcessError as error:
         message = (error.stderr or b"").decode(errors="replace").strip()
         raise RuntimeError("afconvert could not read the file: %s" % message) from None

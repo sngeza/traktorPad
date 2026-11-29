@@ -5,9 +5,13 @@ deck the audience is hearing, and streams the pixels to a small board over USB
 serial (see led/traktorpad_led/traktorpad_led.ino).
 
     track loads  ->  "Artist - Title" scrolls across once, in the deck's colour
-    then         ->  scrolling waveform around the playhead, bar ticks, hotcues,
-                     and a progress bar on the bottom row (flashing red when the
-                     track is about to end)
+    then         ->  a stereo spectrum analyser (see spectrum.py): left channel
+                     above the middle, right below, the middle line flashing red
+                     when the track is about to end
+    or, with mode="waveform": a scrolling waveform around the playhead, bar
+                     ticks, hotcues, and a progress bar on the bottom row
+    nothing playing, or Traktor away  ->  no frames: the board shows its own
+                     screensaver (a rainbow plasma, in traktorpad_led.ino)
 
 Serial frame: 0xAA 0x55, brightness (0-255), then width*height*3 bytes of RGB in
 the order the LEDs are wired. The board answers b"K" once the frame is shown.
@@ -24,6 +28,7 @@ import time
 import unicodedata
 
 import analyze
+import spectrum
 
 WIDTH = 32
 HEIGHT = 8
@@ -37,6 +42,8 @@ FALLBACK_SECONDS = 0.25     # per column, for a track with no BPM
 ENDING_SECONDS = 30         # matches web/app.js
 SWITCH_HOLD = 2.0           # a new deck must stay the choice this long
 LIVE_LEVEL = 0.02           # as isLive() in web/app.js
+IDLE_AFTER = 1.0            # seconds with no deck playing before the Mac goes quiet;
+                            # the board waits 2 s more, then starts its screensaver
 
 DECK_COLORS = {1: (57, 162, 255), 2: (255, 154, 46), 3: (190, 120, 255), 4: (87, 224, 90)}
 CUE_COLORS = [(57, 162, 255), (255, 154, 46), (255, 154, 46), (255, 216, 58),
@@ -385,7 +392,7 @@ class LedPanel:
 
     def __init__(self, hub, output, cache_dir, analyzer=None, deck=None, retitle=0.0,
                  width=WIDTH, height=HEIGHT, fps=FPS, resolve=None, cache_file_for=None,
-                 log=print):
+                 log=print, mode="spectrum", audio=None):
         self.hub = hub
         self.output = output
         self.cache_dir = cache_dir
@@ -398,6 +405,12 @@ class LedPanel:
         self.resolve = resolve
         self.cache_file_for = cache_file_for
         self.log = log
+        self.mode = mode
+        self.audio = audio if audio is not None else spectrum.AudioCache(log=log)
+        self.spectrum = spectrum.Spectrum(rate=self.audio.rate, bands=width)
+        self.meter = spectrum.Meter(bands=width)
+        self.paths = {}             # Traktor's file name -> path on this Mac
+        self.last_playing = -math.inf
 
         self.playheads = {}
         self.shown = None           # (deck, file, title, artist) the panel is showing
@@ -480,21 +493,30 @@ class LedPanel:
     # -- drawing ----------------------------------------------------------------
 
     def render(self, now):
-        frame = Frame(self.width, self.height)
         state, online = self.snapshot()
 
         for key, entry in state["pos"].items():
             deck = state["decks"].get(key) or {}
             self.playheads.setdefault(key, Playhead()).update(deck, _num(entry.get("e")), now)
 
+        # Nothing playing for IDLE_AFTER seconds: None, and the outputs stop sending.
+        # The board then plays its own screensaver, which also covers a stopped
+        # server or an unplugged cable (see traktorpad_led.ino).
+        playing = online and any(d.get("loaded") and d.get("playing")
+                                 for d in state["decks"].values())
+        if playing:
+            self.last_playing = now
+        if now - self.last_playing > IDLE_AFTER:
+            self.shown = None           # the title scrolls again when the music starts
+            return None
+        return self.render_deck(state, online, now)
+
+    def render_deck(self, state, online, now):
+        frame = Frame(self.width, self.height)
         index = self.chooser.choose(state, now)
         deck = state["decks"].get(str(index)) if index else None
         if not online or not deck or not deck.get("loaded"):
             self.shown = None
-            if not online:
-                # Traktor is away: one slowly breathing pixel.
-                level = 0.1 + 0.1 * math.sin(now * 2)
-                frame.set(0, self.height - 1, scale((255, 40, 0), level))
             return frame
         deck["_index"] = index
 
@@ -506,11 +528,35 @@ class LedPanel:
             self.start_title(index, deck, now)
 
         pos = self.playheads.setdefault(str(index), Playhead()).position(deck, now)
+        if self.mode == "waveform":
+            if not self.draw_title(frame, now):
+                draw_waveform(frame, deck, self.waveform(deck.get("file"), now), pos)
+            draw_progress(frame, deck, pos, now)
+            return frame
+
+        # The meter keeps running under the title, so the bars are already moving
+        # when it has gone by.
+        levels = None
+        if deck.get("playing"):
+            samples = self.audio.get(self.track_path(deck.get("file")))
+            if samples is not None:
+                levels = self.spectrum.analyse(samples, pos)
+        bars = self.meter.update(levels, now)
         if not self.draw_title(frame, now):
-            wave = self.waveform(deck.get("file"), now)
-            draw_waveform(frame, deck, wave, pos)
-        draw_progress(frame, deck, pos, now)
+            length = _num(deck.get("length"))
+            ending = (deck.get("playing") and 0 < length - pos < ENDING_SECONDS
+                      and (now * 2) % 1 < 0.5)
+            spectrum.draw_spectrum(frame, bars, ending=ending)
         return frame
+
+    def track_path(self, file):
+        if not file or not self.resolve:
+            return None
+        if file not in self.paths:
+            if len(self.paths) > 64:
+                self.paths.clear()
+            self.paths[file] = self.resolve(file)
+        return self.paths[file]
 
     def start_title(self, index, deck, now):
         artist = str(deck.get("artist") or "").strip()
@@ -657,6 +703,12 @@ class SerialOut:
                 return
         if now < self.ready_at:
             return
+        if frame is None:
+            # Idle: stay quiet so the board runs its screensaver. The next frame
+            # is sent at once, whatever was sent before.
+            self.last_payload = None
+            self.awaiting_ack = False
+            return
         payload = to_strip(frame, self.order)
         try:
             if self.awaiting_ack and not self._read_ack(0.0):
@@ -683,6 +735,7 @@ class TerminalOut:
         self.drawn = False
 
     def show(self, frame):
+        frame = frame or Frame()        # idle: the board's screensaver is not drawn here
         now = time.monotonic()
         if now - self.last < self.period:
             return

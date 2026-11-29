@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT / "server"))
 
 import analyze  # noqa: E402
 import ledpanel  # noqa: E402
+import spectrum  # noqa: E402
 import traktorpad  # noqa: E402
 from simulator import Simulator  # noqa: E402
 
@@ -258,9 +259,17 @@ class Serial(unittest.TestCase):
         deadline = time.monotonic() + 3
         while len(board.frames) < 2 and time.monotonic() < deadline:
             time.sleep(0.02)
+        for _ in range(3):
+            out.show(None)                            # idle: nothing is sent
+            time.sleep(0.05)
+        self.assertEqual(len(board.frames), 2)        # the unchanged frame was not resent
+        out.show(frame)                               # after idle, sent again at once
+        deadline = time.monotonic() + 3
+        while len(board.frames) < 3 and time.monotonic() < deadline:
+            time.sleep(0.02)
         os.close(host_fd)
 
-        self.assertEqual(len(board.frames), 2)        # the unchanged frame was not resent
+        self.assertEqual(len(board.frames), 3)
         brightness, pixels = board.frames[-1]
         self.assertEqual(brightness, 128)
         self.assertEqual(pixels[7 * 3:7 * 3 + 3], b"\x09\x08\x07")
@@ -297,7 +306,7 @@ class WithSimulator(unittest.TestCase):
         panel = ledpanel.LedPanel(server.hub, capture, cache, analyzer=analyzer,
                                   resolve=traktorpad.resolve_track_path,
                                   cache_file_for=traktorpad.cache_file_for,
-                                  log=lambda *_: None)
+                                  log=lambda *_: None, mode="waveform")
         panel.start()
         self.addCleanup(panel.stop)
 
@@ -318,6 +327,207 @@ class WithSimulator(unittest.TestCase):
         frame = capture.frame
         column = [frame.get(ledpanel.PLAYHEAD_COLUMN, y) for y in range(7)]
         self.assertTrue(all(c in (ledpanel.PLAYHEAD, ledpanel.PLAYHEAD_DIM) for c in column))
+
+    def test_spectrum_of_the_playing_deck(self):
+        server = traktorpad.Server(("127.0.0.1", 0), cache_dir=tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, server.cache_dir, True)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        simulator = Simulator("http://127.0.0.1:%d" % server.server_address[1])
+        simulator.start()
+        self.addCleanup(simulator.stop)
+
+        capture = Capture()
+        panel = ledpanel.LedPanel(server.hub, capture, server.cache_dir,
+                                  resolve=traktorpad.resolve_track_path,
+                                  log=lambda *_: None)
+        panel.start()
+        self.addCleanup(panel.stop)
+
+        deadline = time.monotonic() + 30
+        while not panel.audio.ready and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertTrue(panel.audio.ready, "the track was never decoded")
+        panel.title_started -= 1000                            # skip the title
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            time.sleep(0.1)
+            frame = capture.frame
+            if frame and any(frame.get(x, y) != (0, 0, 0)
+                             for x in range(32) for y in (0, 1, 6, 7)):
+                break
+        else:
+            self.fail("no bars beyond the middle line")
+
+
+class FakeHub:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.state = {"decks": {}, "pos": {}, "mixer": {}}
+        self.online = False
+
+    def bridges(self):
+        return {"main": self.online}
+
+
+class Idle(unittest.TestCase):
+    def panel(self):
+        hub = FakeHub()
+        audio = spectrum.AudioCache(decode=lambda path: (tone(0, 0, 0.1), spectrum.RATE))
+        return hub, ledpanel.LedPanel(hub, Capture(), tempfile.gettempdir(), audio=audio,
+                                      log=lambda *_: None)
+
+    def test_quiet_while_traktor_is_away(self):
+        hub, panel = self.panel()
+        self.assertIsNone(panel.render(10.0))
+
+    def test_frames_while_a_deck_plays_and_quiet_soon_after_it_stops(self):
+        hub, panel = self.panel()
+        hub.online = True
+        hub.state["decks"] = {"1": {"loaded": True, "playing": False, "title": "T"}}
+        self.assertIsNone(panel.render(0.0))
+        hub.state["decks"]["1"]["playing"] = True
+        self.assertIsNotNone(panel.render(0.1))
+        self.assertIsNotNone(panel.shown)                  # the title has started
+        hub.state["decks"]["1"]["playing"] = False
+        self.assertIsNotNone(panel.render(0.1 + ledpanel.IDLE_AFTER * 0.9))
+        self.assertIsNone(panel.render(0.2 + ledpanel.IDLE_AFTER))
+        self.assertIsNone(panel.shown)                     # title again on the next start
+
+
+def tone(left_hz, right_hz, seconds=1.0, rate=spectrum.RATE):
+    out = array("h")
+    for i in range(int(seconds * rate)):
+        t = i / rate
+        out.append(int(32000 * math.sin(2 * math.pi * left_hz * t)) if left_hz else 0)
+        out.append(int(32000 * math.sin(2 * math.pi * right_hz * t)) if right_hz else 0)
+    return out
+
+
+def band_of(analyser, hz):
+    return next(i for i in range(len(analyser.bands))
+                if analyser.edges[i] <= hz < analyser.edges[i + 1])
+
+
+class Spectrum(unittest.TestCase):
+    def setUp(self):
+        self.analyser = spectrum.Spectrum()
+
+    def test_fft_matches_the_definition(self):
+        n = 16
+        signal = [math.sin(i * 0.7) + 0.3 * math.cos(i * 2.1) for i in range(n)]
+        re, im = list(signal), [0.0] * n
+        spectrum.fft(re, im, spectrum._plan(n))
+        for k in range(n):
+            want = sum(x * complex(math.cos(-2 * math.pi * k * i / n),
+                                   math.sin(-2 * math.pi * k * i / n))
+                       for i, x in enumerate(signal))
+            self.assertAlmostEqual(re[k], want.real, places=9)
+            self.assertAlmostEqual(im[k], want.imag, places=9)
+
+    def test_channels_are_kept_apart(self):
+        left, right = self.analyser.analyse(tone(1000, 100), 0.5)
+        self.assertEqual(left.index(max(left)), band_of(self.analyser, 1000))
+        # In the bass a band is narrower than an FFT bin: allow its neighbour.
+        self.assertLessEqual(abs(right.index(max(right)) - band_of(self.analyser, 100)), 1)
+        self.assertGreater(max(left), -3)                  # a full-scale sine is ~0 dB
+        self.assertLess(left[band_of(self.analyser, 100)], max(left) - 40)
+        self.assertLess(right[band_of(self.analyser, 1000)], max(right) - 40)
+
+    def test_silence_and_the_track_edges(self):
+        left, right = self.analyser.analyse(tone(0, 0), 0.5)
+        self.assertEqual(max(left + right), -120.0)
+        # Before the start and past the end there is nothing to read, without errors.
+        self.analyser.analyse(tone(440, 440), 0.0)
+        self.analyser.analyse(tone(440, 440), 99.0)
+
+    def test_bars_jump_up_and_fall_back(self):
+        meter = spectrum.Meter()
+        loud = ([0.0] * 32, [0.0] * 32)
+        bars = meter.update(loud, 0.0)
+        self.assertEqual(bars[0][5], 1.0)
+        bars = meter.update(None, 0.2)
+        self.assertAlmostEqual(bars[0][5], 1 - spectrum.FALL * 0.2)
+        for i in range(30):
+            bars = meter.update(None, 0.25 + i * 0.1)
+        self.assertEqual(bars[1][5], 0.0)
+
+    def test_drawing(self):
+        silent = [[0.0] * 32] * 2
+        frame = ledpanel.Frame()
+        spectrum.draw_spectrum(frame, silent)
+        for x in range(32):
+            for y in range(8):
+                lit = frame.get(x, y) != (0, 0, 0)
+                self.assertEqual(lit, y in (3, 4), (x, y))    # only the middle line
+        red, green, blue = frame.get(0, 3)
+        self.assertGreater(red, green + blue)                 # bass end is red
+
+        full = [[1.0] * 32] * 2
+        frame = ledpanel.Frame()
+        spectrum.draw_spectrum(frame, full)
+        self.assertTrue(all(frame.get(x, y) != (0, 0, 0) for x in range(32) for y in range(8)))
+        red, green, blue = frame.get(31, 0)
+        self.assertGreater(blue, green)                        # treble end is violet
+
+        # Left channel only: bars above the middle, nothing below it.
+        one_side = [[1.0] * 32, [0.0] * 32]
+        frame = ledpanel.Frame()
+        spectrum.draw_spectrum(frame, one_side)
+        self.assertNotEqual(frame.get(10, 0), (0, 0, 0))
+        self.assertEqual(frame.get(10, 7), (0, 0, 0))
+
+        frame = ledpanel.Frame()
+        spectrum.draw_spectrum(frame, silent, ending=True)
+        self.assertEqual(frame.get(20, 3), spectrum._scale(spectrum.ENDING, spectrum.BASELINE))
+
+
+    def test_audio_cache_decodes_once_and_keeps_the_newest(self):
+        calls = []
+
+        def decode(path):
+            calls.append(path)
+            return tone(440, 440, 0.1), spectrum.RATE
+
+        cache = spectrum.AudioCache(keep=2, decode=decode, log=lambda *_: None)
+        for name in ("a", "b", "c"):
+            path = Path("/x/" + name)
+            self.assertIsNone(cache.get(path))
+            deadline = time.monotonic() + 2
+            while cache.get(path) is None and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertIsNotNone(cache.get(path))
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(list(cache.ready), [Path("/x/b"), Path("/x/c")])
+
+    def test_audio_cache_reports_a_failure_once(self):
+        logged = []
+
+        def decode(path):
+            raise RuntimeError("nope")
+
+        cache = spectrum.AudioCache(decode=decode, log=logged.append)
+        for _ in range(3):
+            cache.get("/x/broken")
+            time.sleep(0.05)
+        self.assertEqual(len(logged), 1)
+
+    def test_stereo_decode(self):
+        if not shutil.which("afconvert"):
+            self.skipTest("needs macOS afconvert")
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory, True)
+        path = os.path.join(directory, "mono.wav")
+        with wave.open(path, "wb") as out:
+            out.setnchannels(1)
+            out.setsampwidth(2)
+            out.setframerate(44100)
+            out.writeframes(array("h", [1000, -1000] * 2205).tobytes())
+        samples, rate = analyze.decode(path, spectrum.RATE, 2)
+        self.assertEqual(rate, spectrum.RATE)
+        self.assertEqual(samples[0::2], samples[1::2])     # mono goes to both sides
+        self.assertAlmostEqual(len(samples) / 2 / rate, 0.1, places=2)
 
 
 if __name__ == "__main__":
