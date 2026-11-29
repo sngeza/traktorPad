@@ -28,6 +28,7 @@
 #include <FastLED.h>
 #include <EEPROM.h>
 
+#ifndef DATA_PIN
 #define DATA_PIN     6          // Pro Micro / Nano: D6.  ESP32: e.g. 16
 #define WIDTH        32
 #define HEIGHT       8
