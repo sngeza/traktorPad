@@ -89,8 +89,6 @@ Item {
       readonly property var  prelisten:  model.prelisten
       readonly property var  loadedIn:   model.loadedInDeck
 
-      Component.onCompleted: pad.rowCache[index] = row
-      Component.onDestruction: if (pad.rowCache[rowIndex] === row) delete pad.rowCache[rowIndex]
     }
   }
 
@@ -132,10 +130,24 @@ Item {
     windowStart = Math.max(0, Math.min(windowStart, Math.max(0, count - 1)))
     if (list.contentY !== windowStart) list.contentY = windowStart
 
+    // Index the delegates that exist right now. A cache kept up to date from
+    // onCompleted/onDestruction went stale when Traktor reset its model: a
+    // detached delegate's index is already -1 when it is destroyed.
+    // Delegates are made in the view's polish pass, which never runs when
+    // Traktor does not render this (hidden) screen: lay out by hand.
+    if (list.forceLayout) list.forceLayout()
+    var live = {}
+    var children = list.contentItem.children
+    for (var c = 0; c < children.length; c++) {
+      var child = children[c]
+      if (child && typeof child.rowIndex === "number" && child.rowIndex >= 0) live[child.rowIndex] = child
+    }
+    rowCache = live
+
     var rows = []
     var end = Math.min(count, windowStart + windowSize)
     for (var i = windowStart; i < end; i++) {
-      var row = rowCache[i]
+      var row = live[i]
       if (row) rows.push(describe(row))
     }
 

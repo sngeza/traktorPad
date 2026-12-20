@@ -61,7 +61,7 @@ Item {
     var patch = pending
     pending = {}
     hasPending = false
-    post("/bridge/state", { channel: channel, id: instanceId, patch: patch })
+    post("/bridge/state", { channel: channel, id: instanceId, sent: Date.now(), patch: patch })
   }
 
   // Shows up in the terminal running the server - the only window into what

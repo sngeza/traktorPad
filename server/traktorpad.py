@@ -22,7 +22,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 DEFAULT_PORT = 8765
@@ -380,7 +380,22 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, {"state": self.hub.state,
                                             "bridge": self.hub.bridges()})
 
+        # The page lives at /k/<key>/ so the key is in the path: iPadOS drops
+        # the query string when the page is added to the Home Screen.
+        if url.path == "/" and query.get("k"):
+            return self.redirect("/k/%s/" % quote(query["k"][0], safe=""))
+        parts = url.path.split("/", 3)          # "", "k", key, rest
+        if len(parts) >= 3 and parts[1] == "k":
+            if len(parts) == 3:
+                return self.redirect(url.path + "/")
+            return self.serve_static("/" + parts[3])
         return self.serve_static(url.path)
+
+    def redirect(self, location):
+        self.send_response(302)
+        self.send_header("Location", location)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def do_POST(self):
         url = urlparse(self.path)
@@ -398,6 +413,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, {"ok": True})
             if not isinstance(body.get("patch"), dict):
                 return self.send_json(400, {"error": "expected {patch: {...}}"})
+            sent = body.get("sent")
+            if isinstance(sent, (int, float)):
+                lag = time.time() - sent / 1000.0
+                if lag > 0.3:
+                    print("[traktor:%s] state arrived %.2f s late" % (channel, lag), flush=True)
             accepted = self.hub.apply_patch(channel, instance, body["patch"])
             return self.send_json(200, {"ok": accepted})
 
@@ -665,7 +685,7 @@ def main(argv=None):
 
     key = "" if args.no_key else load_key()
     server = Server((args.host, args.port), key=key, verbose=args.verbose)
-    suffix = "/?k=" + key if key else "/"
+    suffix = "/k/%s/" % key if key else "/"
 
     print("TraktorPad is running. Open this on the iPad:\n")
     for ip in lan_addresses() or ["<this Mac's IP>"]:

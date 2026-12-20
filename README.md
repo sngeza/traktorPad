@@ -87,7 +87,7 @@ with your S2 MK3 or MIDI controllers.
 
 (the same as `python3 server/traktorpad.py --led auto`; extra options are passed on)
 
-It prints a URL such as `http://192.168.1.20:8765/?k=…`.
+It prints a URL such as `http://192.168.1.20:8765/k/…/`.
 
 **4. Open that URL in Safari on the iPad**, then *Share › Add to Home Screen* to
 run it full screen. The Mac and iPad must be on the same network.
@@ -196,7 +196,7 @@ yet, into the same cache, so the panel works without the iPad.
 
 - **Traktor updates** replace the app, which removes the bridge. Run
   `install.py install` again afterwards.
-- **The pairing key** (`?k=…`) keeps other people on the same network from
+- **The pairing key** (`/k/…/` in the URL) keeps other people on the same network from
   loading tracks into your decks. It is stored in `~/.traktorpad/key`. At a
   venue, prefer a private link (iPad hotspot or a travel router) over shared
   Wi-Fi.

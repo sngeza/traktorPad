@@ -13,7 +13,11 @@
   var ROW_HEIGHT = 46;
   var WINDOW_LEAD = 25;                         // rows requested above the first visible one
 
-  var key = new URLSearchParams(location.search).get("k") || "";
+  // The page is served at /k/<key>/ (a Home Screen bookmark keeps the path,
+  // not the query); ?k= still works too.
+  var keyInPath = location.pathname.match(/^\/k\/([^\/]+)/);
+  var key = keyInPath ? decodeURIComponent(keyInPath[1])
+                      : new URLSearchParams(location.search).get("k") || "";
 
   var state = { decks: {}, pos: {}, mixer: {}, browser: {} };
   var bridge = { main: false, browser: false };
@@ -104,9 +108,9 @@
       overviewLayer: null,
       dirty: true,
       lastDrawn: -1,
-      // playhead estimate: position `base` at time `at`, plus a correction that
-      // fades out so server updates never make the waveform jump.
-      base: 0, at: 0, correction: 0
+      // playhead estimate: position `base` at time `at`, moving at `rate`
+      // (see syncPosition).
+      base: 0, at: 0, rate: 1
     };
 
     attachSeek(view);
@@ -117,21 +121,34 @@
     var deck = state.decks[view.index] || {};
     var elapsed = view.base;
     if (deck.loaded && deck.playing) {
-      var dt = Math.min(now - view.at, 1000);
-      elapsed += dt / 1000 * validTempo(deck);
-      elapsed += view.correction * Math.max(0, 1 - dt / 250);
+      elapsed += Math.min(now - view.at, 1000) / 1000 * view.rate;
     }
     var length = Number(deck.length) || 0;
     return length > 0 ? Math.max(0, Math.min(elapsed, length)) : Math.max(0, elapsed);
   }
 
+  // Follow Traktor's reported position without copying its jitter: with SYNC
+  // on, the reported playhead advances unevenly (0.06-0.12 s per 0.1 s) and
+  // not quite at the reported tempo. So small errors are steered out by
+  // running a little faster or slower (a phase-locked loop) and only real
+  // jumps - seek, cue, loop, scratch - snap.
+  var SNAP_ERROR = 0.25;      // s: further off than this is a jump
+  var PULL = 0.5;             // rate change per second of error
+  var MAX_PULL = 0.04;        // at most 4 % faster or slower
+
   function syncPosition(view, elapsed) {
     var now = performance.now();
     var deck = state.decks[view.index] || {};
     var predicted = position(view, now);
-    var error = predicted - elapsed;
-    view.correction = (deck.playing && Math.abs(error) < 0.15) ? error : 0;
-    view.base = elapsed;
+    var error = elapsed - predicted;
+    if (!deck.playing || Math.abs(error) > SNAP_ERROR) {
+      view.base = elapsed;
+      view.rate = validTempo(deck);
+    } else {
+      var pull = Math.max(-MAX_PULL, Math.min(MAX_PULL, error * PULL));
+      view.base = predicted;
+      view.rate = validTempo(deck) + pull;
+    }
     view.at = now;
     view.dirty = true;
   }

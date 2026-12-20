@@ -237,6 +237,17 @@ class WithKey(ServerCase):
         self.assertEqual(call(self.base + "/api/audio?deck=1")[0], 401)
         self.assertEqual(call(self.base + "/api/command", {"action": "back"})[0], 401)
 
+    def test_page_lives_under_the_key_so_home_screen_keeps_it(self):
+        # iPadOS drops the query of a Home Screen bookmark, so the key is in the path.
+        with urllib.request.urlopen(self.base + "/?k=secret-key", timeout=5) as page:
+            self.assertTrue(page.geturl().endswith("/k/secret-key/"))
+            self.assertIn(b"TraktorPad", page.read())
+        with urllib.request.urlopen(self.base + "/k/secret-key", timeout=5) as page:
+            self.assertTrue(page.geturl().endswith("/k/secret-key/"))
+        with urllib.request.urlopen(self.base + "/k/secret-key/app.js", timeout=5) as script:
+            self.assertIn(b"keyInPath", script.read())
+        self.assertEqual(call(self.base + "/k/secret-key/../../../server/traktorpad.py")[0], 404)
+
 
 class TrackPaths(unittest.TestCase):
     def test_traktor_volume_paths_resolve_to_real_files(self):
