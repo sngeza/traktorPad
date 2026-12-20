@@ -814,6 +814,12 @@
 
     if (patch.decks) {
       Object.keys(patch.decks).forEach(function (i) { if (views[i]) renderDeck(views[i]); });
+      // Keep the iPad awake while any deck plays (awake.js).
+      if (window.TraktorPadAwake) {
+        window.TraktorPadAwake(Object.keys(state.decks).some(function (i) {
+          return !!state.decks[i].loaded && !!state.decks[i].playing;
+        }));
+      }
     }
     if (patch.pos) {
       Object.keys(patch.pos).forEach(function (i) {

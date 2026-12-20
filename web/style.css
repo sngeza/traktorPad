@@ -96,6 +96,19 @@ button {
 .status[data-state="offline"] .dot { background: var(--warn); }
 .status:not([data-state="online"]) { color: var(--text); }
 
+.awake {
+  display: flex; align-items: center; gap: 8px;
+  height: 32px; padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  font-size: 13px; font-weight: 600;
+  white-space: nowrap;
+}
+.awake:active { background: var(--raised-hi); }
+.awake .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); }
+.awake[data-on="true"] .dot { background: var(--play); box-shadow: 0 0 8px var(--play); }
+
 .master { display: flex; align-items: baseline; gap: 6px; margin-left: auto; }
 .master .label, .master .unit {
   font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--dim);
