@@ -649,8 +649,8 @@ def main(argv=None):
                      help="spectrum analyser (default) or scrolling waveform")
     led.add_argument("--led-preview", action="store_true",
                      help="draw the LED panel in this terminal")
-    led.add_argument("--led-brightness", type=float, default=0.15, metavar="0-1",
-                     help="LED brightness (default 0.15; full white draws ~15 A)")
+    led.add_argument("--led-brightness", type=float, default=0.06, metavar="0-1",
+                     help="LED brightness (default 0.06; full white draws ~15 A)")
     led.add_argument("--led-deck", type=int, choices=(1, 2, 3, 4),
                      help="always show this deck (default: the one the audience hears)")
     led.add_argument("--led-layout", default="serpentine-columns",

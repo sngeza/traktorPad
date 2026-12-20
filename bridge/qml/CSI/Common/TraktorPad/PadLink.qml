@@ -48,10 +48,12 @@ Item {
   }
 
   function post(path, payload) {
-    var request = new XMLHttpRequest()
-    request.open("POST", baseUrl + path, true)
-    request.setRequestHeader("Content-Type", "application/json")
-    request.send(JSON.stringify(payload))
+    try {
+      var request = new XMLHttpRequest()
+      request.open("POST", baseUrl + path, true)
+      request.setRequestHeader("Content-Type", "application/json")
+      request.send(JSON.stringify(payload))
+    } catch (e) {}      // the server is away; the poll loop reconnects
   }
 
   function flush() {
@@ -100,10 +102,20 @@ Item {
       repollTimer.restart()
     }
 
-    request.open("GET", baseUrl + "/bridge/poll?channel=" + channel
-                 + "&id=" + instanceId + "&after=" + lastSeq, true)
-    request.send()
+    // Arm the watchdog first: if open()/send() throws (Traktor's XHR may do
+    // that while nothing listens on the port) the loop must not die with
+    // pollRequest still set.
     watchdog.restart()
+    try {
+      request.open("GET", baseUrl + "/bridge/poll?channel=" + channel
+                   + "&id=" + instanceId + "&after=" + lastSeq, true)
+      request.send()
+    } catch (e) {
+      pollRequest = null
+      watchdog.stop()
+      repollTimer.interval = retryMs
+      repollTimer.restart()
+    }
   }
 
   function handleResponse(response) {
@@ -124,6 +136,18 @@ Item {
   }
 
   Timer { id: repollTimer; interval: 1; onTriggered: link.poll() }
+
+  // Belt and braces: whatever happened, keep trying to reach the server, so
+  // Traktor may be started before it (or the server restarted at any time).
+  Timer {
+    id: keepAlive
+    interval: 5000
+    repeat: true
+    running: true
+    onTriggered: {
+      if (!link.pollRequest && !repollTimer.running) link.poll()
+    }
+  }
 
   // The server answers every poll within ~15 s. If nothing came back after 30 s
   // the request is stuck: drop it and start over.

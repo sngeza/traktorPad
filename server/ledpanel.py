@@ -4,7 +4,8 @@ The Mac does all the drawing: it reads the hub's state, draws a frame for the
 deck the audience is hearing, and streams the pixels to a small board over USB
 serial (see led/traktorpad_led/traktorpad_led.ino).
 
-    track loads  ->  "Artist - Title" scrolls across once, in the deck's colour
+    track loads  ->  "Artist - Title" scrolls across once, the artist and the
+                     title each in their own sweep of colours
     then         ->  a stereo spectrum analyser (see spectrum.py): left channel
                      above the middle, right below, the middle line flashing red
                      when the track is about to end
@@ -52,6 +53,12 @@ PLAYHEAD = (255, 255, 255)
 PLAYHEAD_DIM = (70, 0, 0)
 BAR_TICK = (22, 22, 22)
 ENDING = (255, 0, 0)
+
+# The scrolling "Artist - Title": each part sweeps through a band of hues (in
+# degrees), fully saturated - pale colours look white on WS2812s.
+ARTIST_HUES = (300, 345)    # magenta -> pink
+TITLE_HUES = (180, 120)     # cyan -> green
+SEPARATOR = (60, 60, 60)
 
 
 # ---------------------------------------------------------------------------
@@ -109,6 +116,36 @@ def text_columns(text):
         columns.extend(FONT[ch])
         columns.append(0)
     return columns
+
+
+def hue_color(degrees):
+    """A fully saturated colour at full value."""
+    h = (degrees % 360) / 60.0
+    x = 1 - abs(h % 2 - 1)
+    r, g, b = [(1, x, 0), (x, 1, 0), (0, 1, x), (0, x, 1), (x, 0, 1), (1, 0, x)][int(h) % 6]
+    return (int(round(r * 255)), int(round(g * 255)), int(round(b * 255)))
+
+
+def sweep_colors(count, hues):
+    """`count` colours running from hues[0] to hues[1]."""
+    start, end = hues
+    return [hue_color(start + (end - start) * i / max(1, count - 1)) for i in range(count)]
+
+
+def title_text(artist, title, fallback):
+    """'Artist - Title' as (columns, a colour per column)."""
+    artist_cols, title_cols = text_columns(artist), text_columns(title)
+    if not artist_cols and not title_cols:
+        columns = text_columns(fallback)
+        return columns, sweep_colors(len(columns), TITLE_HUES)
+    if not artist_cols:
+        return title_cols, sweep_colors(len(title_cols), TITLE_HUES)
+    if not title_cols:
+        return artist_cols, sweep_colors(len(artist_cols), ARTIST_HUES)
+    separator = text_columns(" - ")
+    return (artist_cols + separator + title_cols,
+            sweep_colors(len(artist_cols), ARTIST_HUES) + [SEPARATOR] * len(separator)
+            + sweep_colors(len(title_cols), TITLE_HUES))
 
 
 # ---------------------------------------------------------------------------
@@ -306,13 +343,15 @@ def wave_column(peaks):
 
 
 def draw_text(frame, columns, x0, color, rows=7):
+    """`color` is one colour, or a list with a colour per column."""
     for i, bits in enumerate(columns):
         x = x0 + i
         if x < 0 or x >= frame.width:
             continue
+        c = color[i] if isinstance(color, list) else color
         for y in range(rows):
             if bits >> y & 1:
-                frame.set(x, y, color)
+                frame.set(x, y, c)
 
 
 def draw_progress(frame, deck, pos, now):
@@ -416,7 +455,7 @@ class LedPanel:
         self.shown = None           # (deck, file, title, artist) the panel is showing
         self.title_started = 0.0
         self.title_columns = []
-        self.color = DECK_COLORS[1]
+        self.title_colors = []
         self.waves = {}             # file -> (bins_per_second, data) or None
         self.wave_checked = {}      # file -> last time the cache was looked at
         self.stopping = threading.Event()
@@ -561,10 +600,9 @@ class LedPanel:
     def start_title(self, index, deck, now):
         artist = str(deck.get("artist") or "").strip()
         title = str(deck.get("title") or "").strip()
-        text = " - ".join(part for part in (artist, title) if part) or "Deck %s" % "ABCD"[index - 1]
-        self.title_columns = text_columns(text)
+        self.title_columns, self.title_colors = title_text(artist, title,
+                                                          "Deck %s" % "ABCD"[index - 1])
         self.title_started = now
-        self.color = DECK_COLORS.get(index, DECK_COLORS[1])
 
     def draw_title(self, frame, now):
         """Draw the scrolling title; False once it has gone by."""
@@ -572,7 +610,7 @@ class LedPanel:
         total = frame.width + len(self.title_columns)
         if travelled >= total + TITLE_GAP * SCROLL_SPEED:
             return False
-        draw_text(frame, self.title_columns, frame.width - travelled, self.color)
+        draw_text(frame, self.title_columns, frame.width - travelled, self.title_colors)
         return True
 
 
@@ -587,7 +625,7 @@ class SerialOut:
     ACK_TIMEOUT = 0.1
     KEEPALIVE = 1.0
 
-    def __init__(self, port, order, brightness=0.15, baud=1000000, log=print,
+    def __init__(self, port, order, brightness=0.06, baud=1000000, log=print,
                  settle=2.0):
         self.port = port
         self.order = order

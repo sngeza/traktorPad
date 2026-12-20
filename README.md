@@ -79,11 +79,13 @@ Controller Manager › Add… › Traktor › Kontrol D2*. You do not need the h
 adding the device is what makes Traktor load the bridge. It does not interfere
 with your S2 MK3 or MIDI controllers.
 
-**3. Start the server** (always before Traktor):
+**3. Start the server** (before or after Traktor; the bridge keeps retrying):
 
 ```sh
-python3 server/traktorpad.py
+./start.sh
 ```
+
+(the same as `python3 server/traktorpad.py --led auto`; extra options are passed on)
 
 It prints a URL such as `http://192.168.1.20:8765/?k=…`.
 
@@ -113,7 +115,7 @@ The status text at the top of the iPad tells you which half is alive:
 | Status | Meaning |
 | --- | --- |
 | No connection to the Mac | The iPad cannot reach the server: check the URL, the network and the macOS firewall prompt. |
-| Waiting for Traktor | Neither bridge is talking. **Start the server before Traktor**: a bridge started while the server was down may never connect, so quit and restart Traktor with the server running. Also check `python3 bridge/install.py status` and that the Kontrol D2 device is added. |
+| Waiting for Traktor | Neither bridge is talking. The bridge retries every few seconds, so this should clear within ~5 s of the server starting. If it does not, re-run `sudo python3 bridge/install.py install` (an older bridge needed the server first) and restart Traktor. Also check `python3 bridge/install.py status` and that the Kontrol D2 device is added. |
 | Decks connected · browser not available | The deck bridge works but Traktor is not running the D2's screen QML. This is the one assumption that could not be verified without Traktor. |
 | Traktor connected | Both bridges are talking. |
 
@@ -179,7 +181,7 @@ python3 server/traktorpad.py --simulate --led-preview   # try it in the terminal
 | `--led PORT` | – | serial port of the board, or `auto` |
 | `--led-mode` | `spectrum` | `spectrum` or `waveform` |
 | `--led-preview` | off | draw the panel in the terminal |
-| `--led-brightness` | 0.15 | 0–1; the sketch also caps the current at 2.5 A |
+| `--led-brightness` | 0.06 | 0–1; the sketch also caps the current at 2.5 A |
 | `--led-deck N` | auto | always show deck N instead of the master / loudest deck |
 | `--led-layout` | `serpentine-columns` | wiring order: `columns`, `serpentine-rows`, `rows` |
 | `--led-flip` | off | the panel is mounted upside down |

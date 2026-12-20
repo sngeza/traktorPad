@@ -30,6 +30,7 @@
 
 #ifndef DATA_PIN
 #define DATA_PIN     6          // Pro Micro / Nano: D6.  ESP32: e.g. 16
+#endif
 #define WIDTH        32
 #define HEIGHT       8
 #define NUM_LEDS     (WIDTH * HEIGHT)
@@ -42,8 +43,8 @@
 
 #define IDLE_MS      2000       // no frame for this long: screensaver
 #define QUIET_MS     200        // and no byte for this long (see loop())
-#define SAVER_LEVEL  56         // pixel level; a full spectrum bar is 255
-#define DEFAULT_BRIGHTNESS 38   // the Mac's default (--led-brightness 0.15)
+#define SAVER_LEVEL  140        // pixel level; a full spectrum bar is 255
+#define DEFAULT_BRIGHTNESS 15   // the Mac's default (--led-brightness 0.06)
 #define EEPROM_ADDR  0
 
 CRGB leds[NUM_LEDS];

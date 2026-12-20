@@ -104,6 +104,18 @@ class Drawing(unittest.TestCase):
         self.assertEqual(ledpanel.text_columns("ő"), ledpanel.text_columns("o"))
         self.assertEqual(ledpanel.plain_text("東京"), "??")
 
+    def test_artist_and_title_in_their_own_colours(self):
+        columns, colors = ledpanel.title_text("Ab", "Cd", "Deck A")
+        self.assertEqual(columns, ledpanel.text_columns("Ab - Cd"))
+        self.assertEqual(len(colors), len(columns))
+        artist = colors[:len(ledpanel.text_columns("Ab"))]
+        title = colors[-len(ledpanel.text_columns("Cd")):]
+        self.assertEqual(artist[0], ledpanel.hue_color(ledpanel.ARTIST_HUES[0]))
+        self.assertEqual(title[-1], ledpanel.hue_color(ledpanel.TITLE_HUES[1]))
+        self.assertTrue(set(artist).isdisjoint(title))
+        self.assertTrue(all(min(c) == 0 for c in artist + title))     # saturated, never white
+        self.assertEqual(ledpanel.title_text("", "", "Deck B")[0], ledpanel.text_columns("Deck B"))
+
     def test_waveform_view(self):
         deck = {"loaded": True, "playing": True, "length": 200.0, "baseBpm": 120.0,
                 "gridOffset": 0, "_index": 1,
