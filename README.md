@@ -89,6 +89,20 @@ with your S2 MK3 or MIDI controllers.
 
 It prints a URL such as `http://192.168.1.20:8765/k/…/`.
 
+To have it start by itself at every login instead (and restart if it ever
+exits):
+
+```sh
+python3 server/loginitem.py install      # options for start.sh may follow
+python3 server/loginitem.py status       # running? the iPad URL, the last log lines
+python3 server/loginitem.py restart      # after a git pull
+python3 server/loginitem.py uninstall
+```
+
+Its output goes to `~/Library/Logs/traktorpad.log`. While it runs, `./start.sh`
+reports that the port is in use; stop the login item first, or try things on
+another port with `--port`.
+
 **4. Open that URL in Safari on the iPad**, then *Share › Add to Home Screen* to
 run it full screen. The Mac and iPad must be on the same network.
 
@@ -107,6 +121,25 @@ To see the UI without Traktor: `python3 server/traktorpad.py --simulate`.
 
 Set the iPad's *Auto-Lock* to *Never* while playing; a web page cannot keep the
 screen awake over plain HTTP.
+
+## The Mac stays awake while you play
+
+While a deck is playing, and for 60 seconds after the last one stops, the server
+keeps the Mac's display awake, so the screen saver and the screen lock stay
+away mid-set. The rest of the time macOS sleeps and locks as usual — including
+when Traktor is open but nothing plays.
+
+It holds the same power assertion a video player does, through a
+`caffeinate` child of the server (`pmset -g assertions` shows it). The child
+ends with the server, even if the server crashes.
+
+| Option | Default | |
+| --- | --- | --- |
+| `--keep-awake` | `auto` | `auto` (while a deck plays), `always`, or `off`; `off` with `--simulate` |
+| `--keep-awake-grace SEC` | 60 | how long to stay awake after the last deck stops |
+
+This replaces the separate traktor-keepalivemac agent and its Generic MIDI
+mapping: the deck bridge already reports play state.
 
 ## First run: what to check
 
@@ -230,6 +263,8 @@ bridge/qml/Screens/TraktorPad/      browser bridge (runs inside Traktor)
 bridge/install.py                   adds/removes both from Traktor's app bundle
 server/traktorpad.py                the hub on the Mac (standard library only)
 server/simulator.py                 fake Traktor for --simulate and tests
+server/keepawake.py                 keeps the Mac awake while a deck plays
+server/loginitem.py                 runs the server at login (LaunchAgent)
 web/                                the iPad UI
 ```
 

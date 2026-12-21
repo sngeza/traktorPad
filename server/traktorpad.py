@@ -10,6 +10,7 @@ Standard library only, so it runs on any Mac with python3.
 """
 
 import argparse
+import errno
 import hashlib
 import json
 import mimetypes
@@ -652,6 +653,18 @@ def start_led_panel(args, server):
     return panel.start()
 
 
+def start_keep_awake(args, server):
+    import keepawake
+
+    mode = args.keep_awake or ("off" if args.simulate else "auto")
+    if mode == "off" or sys.platform != "darwin":
+        return None
+    print("\nKeeping the Mac awake %s." % (
+        "always" if mode == "always"
+        else "while a deck plays (+%gs)" % args.keep_awake_grace))
+    return keepawake.KeepAwake(server.hub, mode=mode, grace=args.keep_awake_grace).start()
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
@@ -662,6 +675,11 @@ def main(argv=None):
     parser.add_argument("--no-key", action="store_true",
                         help="do not require the pairing key (trusted networks only)")
     parser.add_argument("--verbose", action="store_true", help="log every request")
+    parser.add_argument("--keep-awake", choices=("auto", "always", "off"),
+                        help="keep the Mac's display awake: auto = while a deck plays "
+                             "(the default; off with --simulate), always, or off")
+    parser.add_argument("--keep-awake-grace", type=float, default=60, metavar="SEC",
+                        help="stay awake this long after the last deck stops (default 60)")
     led = parser.add_argument_group("LED panel (WS2812B matrix on a USB serial board)")
     led.add_argument("--led", metavar="PORT",
                      help="serial port of the LED board, or 'auto' for the first USB one")
@@ -684,7 +702,13 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     key = "" if args.no_key else load_key()
-    server = Server((args.host, args.port), key=key, verbose=args.verbose)
+    try:
+        server = Server((args.host, args.port), key=key, verbose=args.verbose)
+    except OSError as error:
+        if error.errno != errno.EADDRINUSE:
+            raise
+        sys.exit("Port %d is in use. Is TraktorPad already running as a login item?\n"
+                 "  python3 server/loginitem.py status" % args.port)
     suffix = "/k/%s/" % key if key else "/"
 
     print("TraktorPad is running. Open this on the iPad:\n")
@@ -702,12 +726,15 @@ def main(argv=None):
         print("\nWaiting for Traktor...")
 
     panel = start_led_panel(args, server) if (args.led or args.led_preview) else None
+    awake = start_keep_awake(args, server)
 
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nBye.")
     finally:
+        if awake:
+            awake.stop()
         if panel:
             panel.stop()
         if simulator:
