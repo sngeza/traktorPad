@@ -61,6 +61,10 @@
     return Math.floor(whole / 60) + ":" + (s < 10 ? "0" : "") + s;
   }
 
+  // What feeds the server. djay Pro can only be displayed, not controlled.
+  function sourceApp() { return (state.source || {}).app || {}; }
+  function displayOnly() { return !!sourceApp().displayOnly; }
+
   function setText(el, text) {
     if (el.textContent !== text) el.textContent = text;
   }
@@ -453,7 +457,7 @@
 
     box.addEventListener("pointerdown", function (event) {
       var deck = state.decks[view.index] || {};
-      if (active !== null || locked || !deck.loaded || !bridge.main) return;
+      if (active !== null || locked || displayOnly() || !deck.loaded || !bridge.main) return;
       event.preventDefault();
       active = event.pointerId;
       try { box.setPointerCapture(event.pointerId); } catch (e) { /* synthetic event */ }
@@ -614,6 +618,7 @@
   }
 
   function renderBrowser() {
+    if (displayOnly()) return;                  // the browser is hidden
     var list = browserList();
     var preview = state.browser.preview || {};
     var count = list.count || 0;
@@ -770,12 +775,18 @@
   function renderStatus() {
     var status = document.getElementById("status");
     var text;
+    var djay = sourceApp().name === "djay";
     if (!streamOpen) { status.dataset.state = "offline"; text = "No connection to the Mac"; }
+    else if (djay) {
+      status.dataset.state = bridge.main ? "online" : "waiting";
+      text = bridge.main ? "djay connected" : "Waiting for djay";
+    }
     else if (!bridge.main && !bridge.browser) { status.dataset.state = "waiting"; text = "Waiting for Traktor"; }
     else if (!bridge.browser) { status.dataset.state = "partial"; text = "Decks connected · browser not available"; }
     else if (!bridge.main) { status.dataset.state = "partial"; text = "Browser connected · decks not available"; }
     else { status.dataset.state = "online"; text = "Traktor connected"; }
     setText(document.getElementById("status-text"), text);
+    document.body.classList.toggle("display-only", displayOnly());
     document.body.classList.toggle("no-decks", !streamOpen || !bridge.main);
   }
 
@@ -841,7 +852,7 @@
 
     stream.addEventListener("hello", function (event) {
       var hello = JSON.parse(event.data);
-      state = { decks: {}, pos: {}, mixer: {}, browser: {} };
+      state = { decks: {}, pos: {}, mixer: {}, browser: {}, source: {} };
       bridge = hello.bridge || { main: false, browser: false };
       applyPatch(hello.state || {});
       renderAll();

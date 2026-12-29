@@ -192,6 +192,33 @@ playing deck, and only switches after the new choice has held for 2 seconds.
 Waveforms are analysed on the Mac with `afconvert` when the iPad has not done it
 yet, into the same cache, so the panel works without the iPad.
 
+## djay Pro instead of Traktor (experimental)
+
+djay Pro 6 can feed the decks and the LED panel. Nothing is installed in djay:
+
+1. In djay: menu (≡) › *Settings › Advanced › Enable OSC*. Its defaults, IP address
+   `127.0.0.1` and port `10000`, are right (`--osc-port` changes the port here).
+2. Start the server: `./start.sh --djay`
+
+djay sends titles only when they change. For a deck loaded before the server
+started, the track is taken from djay's history, if its BPM matches what the
+playhead shows. That takes a few seconds of playing; a paused deck stays unnamed.
+
+| | |
+| --- | --- |
+| From djay's OSC | title, BPM, key, playhead, bars, loops, faders |
+| From djay's library, read-only | the audio file (for the waveform) and hotcues |
+| Worked out here | beatgrid; **Master** is the deck with the track in djay's `NowPlaying.txt`, which may not be its tempo master; **Live** assumes decks 1 and 2 on their usual crossfader sides |
+| Not available | the browser, loading, tap to seek, the Sync badge |
+
+djay's OSC is send-only, so the iPad is a display and the decks use the whole
+page. The library format is undocumented and was worked out from djay 6.0.3; if an
+update changes it, waveforms and hotcues disappear and the rest keeps working.
+Streaming tracks have no waveform.
+
+> **Tried with djay 6.0.3** and its real OSC output while two decks were playing.
+> Loading, loops and faders have only been tested with packets built from its manual.
+
 ## Good to know
 
 - **Traktor updates** replace the app, which removes the bridge. Run
@@ -217,6 +244,8 @@ python3 -m unittest discover tests
 
 - `tests/test_traktorpad.py` — server, protocol and installer, end to end over
   HTTP with a simulated Traktor.
+- `tests/test_djay.py` — the djay bridge over a real UDP socket, with a library
+  made by the test.
 - `tests/test_bridge_qml.py` — installs the bridge into a scratch qml folder and
   runs the real QML in a Qt engine, against stand-ins for Traktor's `CSI` and
   `Traktor.Gui` modules (`tests/qml`) and the real server. Needs
@@ -229,6 +258,8 @@ bridge/qml/CSI/Common/TraktorPad/   deck bridge (runs inside Traktor)
 bridge/qml/Screens/TraktorPad/      browser bridge (runs inside Traktor)
 bridge/install.py                   adds/removes both from Traktor's app bundle
 server/traktorpad.py                the hub on the Mac (standard library only)
+server/djay.py                      djay Pro 6 bridge: OSC in, deck state out
+server/djaylib.py                   read-only reader for djay's library
 server/simulator.py                 fake Traktor for --simulate and tests
 web/                                the iPad UI
 ```

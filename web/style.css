@@ -433,6 +433,11 @@ body.locked .list { pointer-events: none; }
 
 body.no-decks .deck { opacity: 0.45; }
 
+/* djay Pro: nothing can be controlled, so the decks get the whole page. */
+body.display-only .browser, body.display-only .lock { display: none; }
+body.display-only .decks { flex: 1; min-height: 0; }
+body.display-only .deck { flex: 1; min-height: 0; height: auto; }
+
 @media (orientation: portrait) {
   .deck { grid-template-columns: minmax(0, 1fr) minmax(150px, 30%); grid-template-rows: auto 1fr; height: clamp(220px, 21vh, 280px); }
   .deck .info { grid-column: 1; flex-direction: row; align-items: stretch; }

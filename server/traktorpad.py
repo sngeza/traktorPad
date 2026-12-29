@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""TraktorPad server: the hub between Traktor's QML bridge and the iPad.
+"""TraktorPad server: the hub between Traktor (or djay Pro) and the iPad.
 
     Traktor (QML bridge) --HTTP, loopback--> this server <--HTTP, LAN--> iPad
+    djay Pro 6 ------------OSC, loopback------^
 
 Standard library only, so it runs on any Mac with python3.
 
     python3 server/traktorpad.py              # normal use
     python3 server/traktorpad.py --simulate   # fake Traktor, to try the UI
+    python3 server/traktorpad.py --djay       # djay Pro instead of Traktor
 """
 
 import argparse
@@ -155,6 +157,13 @@ class Hub:
         self.subscribers = set()
         self.reported = {}
         self.closing = False
+        self.display_only = False
+
+    def set_source(self, name, display_only):
+        """Which DJ software feeds the hub, so the page can adapt to it."""
+        with self.lock:
+            self.display_only = display_only
+            self.state["source"] = {"app": {"name": name, "displayOnly": display_only}}
 
     # -- bridge side ---------------------------------------------------------
 
@@ -427,6 +436,8 @@ class Handler(BaseHTTPRequestHandler):
             channel, command = validate_command(self.read_json())
             if channel is None:
                 return self.send_json(400, {"error": command})
+            if self.hub.display_only:
+                return self.send_json(409, {"error": "djay cannot be controlled from here"})
             if not self.hub.send_command(channel, command):
                 return self.send_json(503, {"error": "Traktor is not connected"})
             return self.send_json(200, {"ok": True})
@@ -659,6 +670,10 @@ def main(argv=None):
                         help="address to listen on (default: all interfaces)")
     parser.add_argument("--simulate", action="store_true",
                         help="run a fake Traktor so the UI can be tried without it")
+    parser.add_argument("--djay", action="store_true",
+                        help="show djay Pro 6 instead of Traktor (display only)")
+    parser.add_argument("--osc-port", type=int, default=10000, metavar="PORT",
+                        help="port djay Pro sends OSC to (default 10000)")
     parser.add_argument("--no-key", action="store_true",
                         help="do not require the pairing key (trusted networks only)")
     parser.add_argument("--verbose", action="store_true", help="log every request")
@@ -682,6 +697,8 @@ def main(argv=None):
     led.add_argument("--led-retitle", type=float, default=0, metavar="MIN",
                      help="scroll the title again every MIN minutes (default: only on load)")
     args = parser.parse_args(argv)
+    if args.djay and args.simulate:
+        parser.error("--djay and --simulate cannot be used together")
 
     key = "" if args.no_key else load_key()
     server = Server((args.host, args.port), key=key, verbose=args.verbose)
@@ -692,8 +709,17 @@ def main(argv=None):
         print("    http://%s:%d%s" % (ip, args.port, suffix))
     print("\n  (on this Mac: http://127.0.0.1:%d%s)" % (args.port, suffix))
 
-    simulator = None
-    if args.simulate:
+    simulator = djay = None
+    if args.djay:
+        from djay import DjayBridge
+        try:
+            djay = DjayBridge(server.hub, args.osc_port).start()
+        except OSError as error:
+            server.server_close()
+            sys.exit("Cannot listen for djay on port %d: %s" % (args.osc_port, error))
+        print("\nWaiting for djay Pro. In djay: menu > Settings > Advanced > Enable OSC,"
+              "\nIP address 127.0.0.1, port %d." % djay.port)
+    elif args.simulate:
         from simulator import Simulator
         simulator = Simulator("http://127.0.0.1:%d" % args.port)
         simulator.start()
@@ -712,6 +738,8 @@ def main(argv=None):
             panel.stop()
         if simulator:
             simulator.stop()
+        if djay:
+            djay.stop()
         server.hub.close()
         server.server_close()
 
