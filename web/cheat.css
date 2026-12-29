@@ -1,0 +1,49 @@
+/* Controller cheat sheet for djay (cheat.js). */
+.cheat-open {
+  height: 32px; padding: 0 12px;
+  border-radius: 10px; border: 1px solid var(--line);
+  background: var(--panel);
+  font-size: 13px; font-weight: 600; white-space: nowrap;
+}
+.cheat-open:active { background: var(--raised-hi); }
+
+.cheat {
+  position: fixed; inset: 0; z-index: 50;
+  display: flex; flex-direction: column; gap: 12px;
+  padding:
+    max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background: var(--bg);
+}
+.cheat[hidden] { display: none; }
+.cheat-head { display: flex; align-items: center; gap: 12px; flex: none; }
+.cheat-tabs { display: flex; gap: 4px; padding: 3px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); }
+.cheat-tabs button { height: 40px; padding: 0 18px; border-radius: 7px; font-size: 15px; font-weight: 600; color: var(--dim); }
+.cheat-tabs button[aria-selected="true"] { background: var(--raised-hi); color: var(--text); }
+.cheat-close { margin-left: auto; height: 46px; padding: 0 20px; border-radius: 10px; background: var(--raised); font-size: 15px; font-weight: 600; }
+
+.cheat-body { flex: 1; min-height: 0; overflow-y: auto; touch-action: pan-y; -webkit-overflow-scrolling: touch; }
+.cheat-body section[hidden] { display: none; }
+.cheat h2 { margin: 18px 0 8px; font-size: 15px; font-weight: 650; }
+.cheat h2:first-child { margin-top: 0; }
+.cheat p { margin: 8px 0; font-size: 14px; line-height: 1.45; color: var(--dim); max-width: 75ch; }
+
+.cheat-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.cheat-col { font-size: 13px; font-weight: 600; text-align: center; color: var(--deck); }
+.cheat-col.d2 { color: #ff9a3d; }
+.cheat-cell { padding: 10px 12px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); min-width: 0; }
+.cheat-cell b { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 650; }
+.cheat-cell b i { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--led); }
+.cheat-cell dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 10px; margin: 6px 0 0; font-size: 14px; }
+.cheat-cell dt { color: var(--dim); }
+.cheat-cell dd { margin: 0; }
+.cheat-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 28px; }
+
+.cheat table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.cheat th { text-align: left; font-weight: 600; font-size: 12px; color: var(--dim); }
+.cheat th, .cheat td { padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.cheat .cc { color: var(--dim); font-size: 12px; white-space: nowrap; }
+
+@media (orientation: portrait) {
+  .cheat-pair { grid-template-columns: minmax(0, 1fr); }
+}
